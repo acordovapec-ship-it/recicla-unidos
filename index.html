@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>🌱 Recicla Lima</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css" />
+    
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        
+        .app { display: flex; height: 100vh; height: 100dvh; position: relative; overflow: hidden; }
+        
+        .sidebar {
+            width: 380px; background: white; display: flex; flex-direction: column;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.1); z-index: 1000; transition: transform 0.3s ease;
+        }
+        
+        @media (max-width: 768px) {
+            .sidebar {
+                position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%;
+                transform: translateX(-100%); z-index: 2000;
+            }
+            .sidebar.activo { transform: translateX(0); }
+            .overlay {
+                display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+                background: rgba(0,0,0,0.5); z-index: 1500; backdrop-filter: blur(4px);
+            }
+            .overlay.activo { display: block; }
+        }
+        
+        .header {
+            padding: 16px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;
+        }
+        .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .header h1 { font-size: 20px; margin: 0; }
+        .header p { font-size: 12px; opacity: 0.9; margin: 0; }
+        
+        .btn-menu {
+            display: none; background: rgba(255,255,255,0.2); border: none; color: white;
+            width: 40px; height: 40px; border-radius: 8px; cursor: pointer; font-size: 20px;
+            align-items: center; justify-content: center;
+        }
+        @media (max-width: 768px) { .btn-menu { display: flex; } }
+        
+        .eco-coins {
+            background: rgba(255,255,255,0.2); border-radius: 12px; padding: 12px; margin-top: 12px;
+            display: flex; align-items: center; justify-content: space-between; backdrop-filter: blur(10px);
+        }
+        .coins-display { display: flex; align-items: center; gap: 8px; }
+        .coin-icon {
+            width: 32px; height: 32px; background: linear-gradient(135deg, #FFD700, #FFA500);
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            font-size: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+        .coins-amount { font-size: 20px; font-weight: bold; }
+        .coins-label { font-size: 10px; opacity: 0.9; }
+        
+        .btn-tienda {
+            background: white; color: #667eea; border: none; padding: 8px 16px; border-radius: 20px;
+            cursor: pointer; font-weight: bold; font-size: 13px; transition: transform 0.2s;
+        }
+        .btn-tienda:active { transform: scale(0.95); }
+        
+        .ubicacion-info {
+            padding: 10px 16px; background: #f7fafc; border-bottom: 1px solid #e2e8f0;
+            display: flex; align-items: center; gap: 8px; font-size: 12px; color: #4a5568;
+        }
+        .ubicacion-info.loading { color: #667eea; }
+        .ubicacion-info.error { color: #e53e3e; flex-direction: column; align-items: flex-start; }
+        
+        .btn-mapa-manual {
+            margin-top: 6px; padding: 6px 12px; background: #667eea; color: white; border: none;
+            border-radius: 6px; font-size: 11px; cursor: pointer; width: 100%;
+        }
+
+        .filtros { padding: 12px; display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #e2e8f0; }
+        .filtro-btn {
+            padding: 6px 12px; border: 2px solid #e2e8f0; background: white; border-radius: 20px;
+            cursor: pointer; font-size: 12px; white-space: nowrap;
+        }
+        .filtro-btn.activo { background: #667eea; color: white; border-color: #667eea; }
+        
+        .ordenar-container {
+            padding: 8px 12px; border-bottom: 1px solid #e2e8f0; display: flex; gap: 8px;
+        }
+        .ordenar-btn {
+            flex: 1; padding: 8px; border: 1px solid #e2e8f0; background: white; border-radius: 8px;
+            cursor: pointer; font-size: 12px; transition: all 0.2s;
+        }
+        .ordenar-btn.activo { background: #667eea; color: white; border-color: #667eea; }
+        
+        .lista { flex: 1; overflow-y: auto; padding: 12px; -webkit-overflow-scrolling: touch; }
+        .lista h2 { font-size: 14px; margin-bottom: 12px; color: #2d3748; }
+        
+        .card {
+            padding: 12px; background: white; border: 2px solid #e2e8f0; border-radius: 12px;
+            cursor: pointer; margin-bottom: 10px; transition: all 0.2s; position: relative;
+        }
+        .card:active { transform: scale(0.98); }
+        .card:hover { border-color: #667eea; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .card.cercano { border-color: #48bb78; background: #f0fff4; }
+        .card h3 { font-size: 14px; margin-bottom: 6px; padding-right: 70px; }
+        .card p { font-size: 12px; color: #718096; margin-bottom: 4px; }
+        .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+        .tag { padding: 4px 8px; background: #edf2f7; border-radius: 12px; font-size: 10px; }
+        
+        .distancia-badge {
+            position: absolute; top: 12px; right: 12px;
+            background: linear-gradient(135deg, #48bb78, #38a169); color: white;
+            padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: bold;
+        }
+        .distancia-badge.lejano { background: linear-gradient(135deg, #ed8936, #dd6b20); }
+        
+        .btn-reciclar {
+            margin-top: 10px; background: linear-gradient(135deg, #48bb78, #38a169); color: white;
+            border: none; padding: 10px; border-radius: 8px; cursor: pointer; font-size: 13px;
+            font-weight: bold; width: 100%;
+        }
+        .btn-reciclar:disabled { background: #cbd5e0; cursor: not-allowed; transform: none; }
+
+        .btn-ruta {
+            margin-top: 8px; background: white; color: #667eea; border: 2px solid #667eea;
+            padding: 8px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: bold;
+            width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;
+        }
+        .btn-ruta:active { background: #ebf4ff; }
+        
+        #mapa { flex: 1; height: 100vh; height: 100dvh; position: relative; z-index: 1; }
+        
+        .btn-mi-ubicacion {
+            position: absolute; bottom: 80px; right: 16px; background: white; border: none;
+            width: 48px; height: 48px; border-radius: 50%; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            cursor: pointer; font-size: 24px; z-index: 1000; transition: transform 0.2s;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .btn-mi-ubicacion:active { transform: scale(0.9); }
+        
+        .btn-flotante-menu {
+            display: none; position: absolute; bottom: 16px; left: 16px; background: white;
+            border: none; padding: 12px 16px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            cursor: pointer; font-size: 14px; font-weight: bold; z-index: 1000;
+            align-items: center; gap: 8px;
+        }
+        @media (max-width: 768px) { .btn-flotante-menu { display: flex; } }
+        
+        .sidebar-actions {
+            padding: 12px; border-top: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 8px;
+        }
+        .btn-secundario {
+            width: 100%; padding: 10px; border: 1px solid #e2e8f0; background: #f7fafc;
+            border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: #4a5568;
+            display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.2s;
+        }
+        .btn-secundario:active { transform: scale(0.98); background: #edf2f7; }
+        .btn-admin {
+            width: 100%; padding: 10px; border: none; background: linear-gradient(135deg, #2d3748, #4a5568); 
+            color: white; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: bold; 
+            display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 4px;
+        }
+        .btn-admin:hover { opacity: 0.9; }
+
+        .modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.6); z-index: 2000; align-items: center; justify-content: center;
+            backdrop-filter: blur(4px);
+        }
+        .modal-overlay.activo { display: flex; }
+        
+        .modal {
+            background: white; border-radius: 20px; width: 90%; max-width: 600px; max-height: 85vh;
+            overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.3); display: flex; flex-direction: column;
+        }
+        @media (max-width: 768px) {
+            .modal { width: 100%; height: 100%; max-height: 100vh; border-radius: 0; }
+            .modal-body { max-height: calc(100vh - 70px); }
+        }
+        
+        .modal-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;
+            padding: 20px; display: flex; justify-content: space-between; align-items: center;
+        }
+        .modal-header h2 { font-size: 20px; margin: 0; }
+        .btn-cerrar {
+            background: rgba(255,255,255,0.2); border: none; color: white; width: 36px; height: 36px;
+            border-radius: 50%; cursor: pointer; font-size: 20px; display: flex; align-items: center; justify-content: center;
+        }
+        
+        .modal-body { padding: 16px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+        
+        .admin-tabs { display: flex; border-bottom: 2px solid #e2e8f0; background: #f7fafc; }
+        .admin-tab { 
+            flex: 1; padding: 14px; border: none; background: transparent; cursor: pointer; 
+            font-weight: 600; color: #718096; border-bottom: 3px solid transparent; transition: all 0.2s; font-size: 13px;
+        }
+        .admin-tab.activo { color: #667eea; border-bottom-color: #667eea; background: white; }
+        .admin-tab-content { display: none; }
+        .admin-tab-content.activo { display: block; }
+
+        .admin-item {
+            border: 2px solid #e2e8f0; border-radius: 12px; padding: 12px; margin-bottom: 12px; background: #fff;
+        }
+        .admin-item img {
+            width: 100%; height: 150px; object-fit: cover; border-radius: 8px; margin-bottom: 8px; background: #f7fafc;
+        }
+        .admin-item h4 { font-size: 15px; color: #2d3748; margin-bottom: 4px; }
+        .admin-item p { font-size: 12px; color: #718096; margin-bottom: 8px; }
+        .admin-actions { display: flex; gap: 8px; }
+        .btn-aprobar {
+            flex: 1; padding: 8px; background: #48bb78; color: white; border: none; border-radius: 6px;
+            cursor: pointer; font-weight: bold; font-size: 13px;
+        }
+        .btn-rechazar {
+            flex: 1; padding: 8px; background: #fc8181; color: white; border: none; border-radius: 6px;
+            cursor: pointer; font-weight: bold; font-size: 13px;
+        }
+        .btn-eliminar {
+            flex: 1; padding: 8px; background: #e53e3e; color: white; border: none; border-radius: 6px;
+            cursor: pointer; font-weight: bold; font-size: 13px;
+        }
+
+        .admin-reward-item {
+            border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 8px; background: #fff;
+            display: flex; flex-direction: column; gap: 8px;
+        }
+        .admin-edit-row { display: flex; gap: 8px; }
+        .admin-edit-input { 
+            flex: 1; padding: 8px; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 13px; 
+        }
+        .btn-guardar { 
+            padding: 8px 16px; background: #48bb78; color: white; border: none; border-radius: 6px; 
+            cursor: pointer; font-weight: bold; font-size: 13px; white-space: nowrap;
+        }
+
+        .saldo-banner {
+            margin-bottom: 16px; padding: 16px; background: linear-gradient(135deg, #FFD700, #FFA500);
+            border-radius: 12px; color: white; display: flex; align-items: center; justify-content: space-between;
+        }
+        .recompensas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+        @media (max-width: 480px) { .recompensas-grid { grid-template-columns: 1fr; } }
+        
+        .recompensa-card {
+            border: 2px solid #e2e8f0; border-radius: 12px; padding: 16px; text-align: center;
+            cursor: pointer; transition: all 0.3s; position: relative; overflow: hidden;
+        }
+        .recompensa-card.agotado { opacity: 0.6; cursor: not-allowed; }
+        .recompensa-icon { font-size: 40px; margin-bottom: 8px; }
+        .recompensa-nombre { font-size: 15px; font-weight: bold; color: #2d3748; margin-bottom: 4px; }
+        .recompensa-desc { font-size: 12px; color: #718096; margin-bottom: 12px; }
+        .recompensa-precio {
+            display: inline-flex; align-items: center; gap: 4px;
+            background: linear-gradient(135deg, #FFD700, #FFA500); color: white;
+            padding: 6px 12px; border-radius: 20px; font-weight: bold; font-size: 14px;
+        }
+        .btn-canjear {
+            margin-top: 12px; width: 100%; padding: 12px; background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 14px;
+        }
+        .btn-canjear:disabled { background: #cbd5e0; cursor: not-allowed; }
+        .cupon-codigo {
+            background: #f7fafc; border: 2px dashed #667eea; border-radius: 8px; padding: 12px;
+            font-family: monospace; font-size: 16px; font-weight: bold; color: #667eea;
+            text-align: center; margin-top: 8px; letter-spacing: 2px;
+        }
+
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; font-size: 13px; font-weight: 600; color: #4a5568; margin-bottom: 6px; }
+        .form-input {
+            width: 100%; padding: 10px; border: 2px solid #e2e8f0; border-radius: 8px; font-size: 14px;
+            transition: border-color 0.2s;
+        }
+        .form-input:focus { outline: none; border-color: #667eea; }
+        .btn-ubicacion {
+            width: 100%; padding: 10px; background: #ebf8ff; color: #3182ce; border: 2px solid #bee3f8;
+            border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; display: flex;
+            align-items: center; justify-content: center; gap: 6px;
+        }
+        .btn-ubicacion:disabled { background: #f7fafc; color: #a0aec0; border-color: #e2e8f0; }
+        .btn-submit {
+            width: 100%; padding: 14px; background: linear-gradient(135deg, #48bb78, #38a169);
+            color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 15px;
+        }
+
+        .propuesta-item {
+            border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 8px;
+        }
+        .estado-badge {
+            display: inline-block; padding: 4px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; margin-top: 6px;
+        }
+        .estado-pendiente { background: #fefcbf; color: #975a16; }
+        .estado-aprobado { background: #c6f6d5; color: #22543d; }
+        .estado-rechazado { background: #fed7d7; color: #822727; }
+        .motivo-rechazo {
+            margin-top: 8px; padding: 8px; background: #fff5f5; border-left: 3px solid #fc8181;
+            font-size: 12px; color: #c53030; border-radius: 4px;
+        }
+
+        .notificacion {
+            position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
+            background: white; padding: 14px 24px; border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.3); display: none; align-items: center;
+            gap: 12px; z-index: 3000; animation: slideUp 0.3s ease; max-width: 90%; width: auto;
+        }
+        @media (max-width: 768px) {
+            .notificacion { bottom: 100px; left: 16px; right: 16px; transform: none; width: auto; }
+        }
+        .notificacion.activo { display: flex; }
+        @keyframes slideUp {
+            from { transform: translateY(100px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .notificacion-icon { font-size: 24px; }
+        .notificacion-text { font-weight: bold; color: #2d3748; font-size: 14px; }
+        
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #888; border-radius: 3px; }
+
+        @media (max-width: 768px) {
+            .leaflet-routing-container { display: none !important; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <div class="overlay" id="overlay" onclick="toggleMenu()"></div>
+        
+        <div class="sidebar" id="sidebar">
+            <div class="header">
+                <div class="header-top">
+                    <div>
+                        <h1>🌱 Recicla Lima</h1>
+                        <p>Puntos de reciclaje</p>
+                    </div>
+                    <button class="btn-menu" onclick="toggleMenu()">✕</button>
+                </div>
+                <div class="eco-coins">
+                    <div class="coins-display">
+                        <div class="coin-icon">🪙</div>
+                        <div>
+                            <div class="coins-amount" id="coinsBalance">0</div>
+                            <div class="coins-label">EcoCoins</div>
+                        </div>
+                    </div>
+                    <button class="btn-tienda" onclick="abrirTienda()">🛒 Tienda</button>
+                </div>
+            </div>
+            
+            <div class="ubicacion-info" id="ubicacionInfo">
+                <span>📍</span>
+                <span id="ubicacionTexto">Obteniendo ubicación...</span>
+            </div>
+            
+            <div class="filtros" id="filtros"></div>
+            
+            <div class="ordenar-container">
+                <button class="ordenar-btn activo" data-orden="distancia" onclick="ordenarPor('distancia')">📍 Cercanos</button>
+                <button class="ordenar-btn" data-orden="nombre" onclick="ordenarPor('nombre')">🔤 A-Z</button>
+            </div>
+            
+            <div class="lista">
+                <h2 id="contador">Puntos: 0</h2>
+                <div id="cards"></div>
+            </div>
+
+            <div class="sidebar-actions">
+                <button class="btn-secundario" onclick="abrirModalProponer()">➕ Proponer nuevo sitio</button>
+                <button class="btn-secundario" onclick="abrirMisPropuestas()">📋 Mis propuestas</button>
+                <button class="btn-admin" onclick="abrirLoginAdmin()">🔐 Panel de Administración</button>
+            </div>
+        </div>
+        
+        <div id="mapa">
+            <button class="btn-flotante-menu" onclick="toggleMenu()">
+                <span>☰</span>
+                <span>Puntos</span>
+            </button>
+            <button class="btn-mi-ubicacion" onclick="centrarEnMiUbicacion()" title="Mi ubicación">📍</button>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalLoginAdmin">
+        <div class="modal" style="max-width: 400px;">
+            <div class="modal-header">
+                <h2>🔐 Acceso Administrador</h2>
+                <button class="btn-cerrar" onclick="cerrarModal('modalLoginAdmin')">×</button>
+            </div>
+            <div class="modal-body" style="padding: 24px; text-align: center;">
+                <p style="margin-bottom: 20px; color: #4a5568; font-size: 14px;">Ingresa la contraseña para gestionar la plataforma.</p>
+                <input type="password" id="adminPassword" class="form-input" placeholder="Contraseña" style="margin-bottom: 16px; text-align: center; font-size: 16px; letter-spacing: 2px;">
+                <button class="btn-submit" onclick="verificarAdmin()">Ingresar al Panel</button>
+                <p id="adminError" style="color: #e53e3e; font-size: 13px; margin-top: 12px; display: none; font-weight: bold;">❌ Contraseña incorrecta</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalAdmin">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>⚙️ Panel de Control</h2>
+                <button class="btn-cerrar" onclick="cerrarModal('modalAdmin')">×</button>
+            </div>
+            <div class="admin-tabs">
+                <button class="admin-tab activo" onclick="cambiarTabAdmin('propuestas')">📥 Propuestas</button>
+                <button class="admin-tab" onclick="cambiarTabAdmin('puntos')">📍 Puntos</button>
+                <button class="admin-tab" onclick="cambiarTabAdmin('recompensas')">🎁 Recompensas</button>
+            </div>
+            <div class="modal-body">
+                <div id="tab-propuestas" class="admin-tab-content activo"></div>
+                <div id="tab-puntos" class="admin-tab-content"></div>
+                <div id="tab-recompensas" class="admin-tab-content"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalTienda">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>🛒 Tienda de Recompensas</h2>
+                <button class="btn-cerrar" onclick="cerrarTienda()">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="saldo-banner">
+                    <span>Tu saldo:</span>
+                    <span><span id="tiendaCoins">0</span> 🪙</span>
+                </div>
+                <div class="recompensas-grid" id="recompensasGrid"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalProponer">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>📍 Proponer Nuevo Sitio</h2>
+                <button class="btn-cerrar" onclick="cerrarModal('modalProponer')">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Nombre del lugar</label>
+                    <input type="text" class="form-input" id="propNombre" placeholder="Ej: Esquina Verde Miraflores">
+                </div>
+                <div class="form-group">
+                    <label>Materiales que acepta</label>
+                    <input type="text" class="form-input" id="propMateriales" placeholder="Ej: Plástico, Vidrio, Papel">
+                </div>
+                <div class="form-group">
+                    <label>Foto del contenedor/tacho</label>
+                    <input type="file" class="form-input" id="propFoto" accept="image/*">
+                </div>
+                <div class="form-group">
+                    <label>Ubicación</label>
+                    <button class="btn-ubicacion" id="btnUsarUbicacion" onclick="capturarUbicacionPropuesta()">
+                        📍 Usar mi ubicación actual
+                    </button>
+                    <input type="hidden" id="propLat">
+                    <input type="hidden" id="propLng">
+                    <p id="propUbicacionTexto" style="font-size: 12px; color: #48bb78; margin-top: 6px; display: none;">✅ Ubicación capturada</p>
+                </div>
+                <button class="btn-submit" onclick="enviarPropuesta()">Enviar Propuesta</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalMisPropuestas">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>📋 Mis Propuestas</h2>
+                <button class="btn-cerrar" onclick="cerrarModal('modalMisPropuestas')">×</button>
+            </div>
+            <div class="modal-body">
+                <div id="listaMisPropuestas"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="notificacion" id="notificacion">
+        <div class="notificacion-icon">✅</div>
+        <div class="notificacion-text" id="notificacionText"></div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.js"></script>
+    
+    <script>
+        const puntosBase = [
+            { nombre: "Estación Reciclame", lat: -12.1303084, lng: -77.0176149, operador: "Repsol", materiales: ["Varios"] },
+            { nombre: "Recidar", lat: -12.1963754, lng: -77.0150664, direccion: "Calle Bello Horizonte", materiales: ["Varios"] },
+            { nombre: "Estación San Isidro", lat: -12.1058165, lng: -77.0163431, operador: "Municipalidad", horario: "24/7", materiales: ["Vidrio", "Papel", "Plástico"] },
+            { nombre: "Zona Baterías Barranco", lat: -12.1353507, lng: -77.0223692, descripcion: "Punto principal de baterías", materiales: ["Baterías"] },
+            { nombre: "Contenedor Surco", lat: -12.1394119, lng: -76.999612, operador: "Municipalidad", materiales: ["Latas", "Vidrio", "Papel"] },
+            { nombre: "Contenedor Múltiple", lat: -12.0663671, lng: -77.0617985, materiales: ["Latas", "Cartón", "Vidrio", "Papel", "Plástico"] },
+            { nombre: "Contenedor Plástico", lat: -12.0578169, lng: -77.0813299, materiales: ["Botellas Plásticas"] },
+            { nombre: "Contenedor Orgánico", lat: -12.0967539, lng: -77.0667351, materiales: ["Residuos Verdes"] },
+            { nombre: "Contenedor PET", lat: -12.0752804, lng: -77.053767, materiales: ["Botellas Plásticas"] },
+            { nombre: "Contenedor Centro", lat: -12.0447545, lng: -77.0307409, materiales: ["Botellas Plásticas"] },
+            { nombre: "Contenedor Norte", lat: -12.0957098, lng: -77.0741867, materiales: ["Botellas Plásticas"] },
+            { nombre: "Contenedor ATE", lat: -12.1061877, lng: -76.9441014, materiales: ["PET", "Latas", "Cartón", "Vidrio"] },
+            { nombre: "Contenedor Ecológico", lat: -12.0853667, lng: -76.9695038, materiales: ["Cartón", "Vidrio", "Papel"] },
+            { nombre: "Contenedor Vidrio", lat: -12.1107122, lng: -77.0089571, materiales: ["Botellas de Vidrio"] },
+            { nombre: "Contenedor Múltiple 2", lat: -12.0634445, lng: -77.0364901, materiales: ["Vidrio", "Papel", "Plástico", "Metal"] },
+            { nombre: "Electrónicos", lat: -12.0633041, lng: -77.0363805, materiales: ["Baterías", "Electrónicos"] }
+        ];
+
+        const recompensasBase = [
+            { id: 1, nombre: "Café Gratis", descripcion: "Starbucks", icono: "☕", precio: 50, codigo: "COFFEE2024" },
+            { id: 2, nombre: "20% Off McDonald's", descripcion: "Toda la cadena", icono: "🍔", precio: 75, codigo: "MC20OFF" },
+            { id: 3, nombre: "Pasaje Metro", descripcion: "Viaje gratis", icono: "🚌", precio: 30, codigo: "METRO2024" },
+            { id: 4, nombre: "Botella Ecológica", descripcion: "500ml reutilizable", icono: "🥤", precio: 100, codigo: "BOTTLE500" },
+            { id: 5, nombre: "15% Off Tottus", descripcion: "En tu compra", icono: "🛒", precio: 120, codigo: "TOTTUS15" },
+            { id: 6, nombre: "Cine Gratis", descripcion: "Cineplanet 2D", icono: "🎬", precio: 150, codigo: "CINE2024" },
+            { id: 7, nombre: "Helado", descripcion: "Artesanal", icono: "🍦", precio: 40, codigo: "ICECREAM" },
+            { id: 8, nombre: "Uber Gratis", descripcion: "Hasta S/15", icono: "🚗", precio: 80, codigo: "UBER15" },
+            { id: 9, nombre: "Pizza", descripcion: "Mediana 2 ing.", icono: "🍕", precio: 90, codigo: "PIZZA2024" },
+            { id: 10, nombre: "Mochila", descripcion: "Tela reciclada", icono: "🎒", precio: 200, codigo: "BACKPACK" }
+        ];
+
+        let mapa;
+        let marcadores = [];
+        let marcadorUsuario = null;
+        let circuloRango = null;
+        let controlRuta = null;
+        let filtroActivo = 'todos';
+        let ordenActual = 'distancia';
+        let ecoCoins = parseInt(localStorage.getItem('ecoCoins')) || 0;
+        let puntosVisitados = JSON.parse(localStorage.getItem('puntosVisitados')) || [];
+        let recompensasCanjeadas = JSON.parse(localStorage.getItem('recompensasCanjeadas')) || [];
+        let ubicacionUsuario = null;
+        let modoUbicacionManual = false;
+        let watchId = null;
+        
+        let propuestasSitios = JSON.parse(localStorage.getItem('propuestasSitios')) || [];
+        let puntosActivos = JSON.parse(localStorage.getItem('puntosActivos')) || [...puntosBase];
+        let recompensasActivas = JSON.parse(localStorage.getItem('recompensasActivas')) || [...recompensasBase];
+
+        const RADIO_CANJE_KM = 0.2;
+
+        function toggleMenu() {
+            document.getElementById('sidebar').classList.toggle('activo');
+            document.getElementById('overlay').classList.toggle('activo');
+        }
+
+        function cerrarModal(id) {
+            document.getElementById(id).classList.remove('activo');
+        }
+
+        function actualizarCoins() {
+            document.getElementById('coinsBalance').textContent = ecoCoins;
+            document.getElementById('tiendaCoins').textContent = ecoCoins;
+            localStorage.setItem('ecoCoins', ecoCoins);
+        }
+
+        function calcularDistancia(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        function formatearDistancia(distancia) {
+            if (distancia < 1) return `${Math.round(distancia * 1000)}m`;
+            return `${distancia.toFixed(1)}km`;
+        }
+
+        function actualizarCirculoRango() {
+            if (!ubicacionUsuario) return;
+            
+            if (circuloRango) mapa.removeLayer(circuloRango);
+            
+            circuloRango = L.circle([ubicacionUsuario.lat, ubicacionUsuario.lng], {
+                radius: RADIO_CANJE_KM * 1000,
+                color: '#48bb78',
+                fillColor: '#48bb78',
+                fillOpacity: 0.15,
+                weight: 2
+            }).addTo(mapa);
+        }
+
+        function obtenerUbicacion() {
+            const infoDiv = document.getElementById('ubicacionInfo');
+            const textoDiv = document.getElementById('ubicacionTexto');
+            
+            if (!navigator.geolocation) {
+                infoDiv.className = 'ubicacion-info error';
+                textoDiv.innerHTML = 'GPS no soportado.<button class="btn-mapa-manual" onclick="activarUbicacionManual()">📍 Tocar mapa para ubicarme</button>';
+                mostrarPuntos();
+                return;
+            }
+
+            infoDiv.className = 'ubicacion-info loading';
+            textoDiv.textContent = 'Activando GPS...';
+
+            watchId = navigator.geolocation.watchPosition(
+                (position) => {
+                    ubicacionUsuario = { 
+                        lat: position.coords.latitude, 
+                        lng: position.coords.longitude,
+                        accuracy: position.coords.accuracy
+                    };
+                    modoUbicacionManual = false;
+                    infoDiv.className = 'ubicacion-info';
+                    textoDiv.textContent = `📍 Ubicación activa (±${Math.round(ubicacionUsuario.accuracy)}m)`;
+                    actualizarMarcadorUsuario();
+                    actualizarCirculoRango();
+                },
+                (error) => {
+                    infoDiv.className = 'ubicacion-info error';
+                    let mensaje = 'Error al obtener GPS';
+                    if (error.code === 1) mensaje = 'Permiso denegado';
+                    textoDiv.innerHTML = `${mensaje}.<br><button class="btn-mapa-manual" onclick="activarUbicacionManual()">📍 Tocar mapa para ubicarme manualmente</button>`;
+                    mostrarPuntos();
+                },
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+            );
+        }
+
+        function activarUbicacionManual() {
+            modoUbicacionManual = true;
+            const infoDiv = document.getElementById('ubicacionInfo');
+            const textoDiv = document.getElementById('ubicacionTexto');
+            infoDiv.className = 'ubicacion-info loading';
+            textoDiv.textContent = '👆 Toca cualquier lugar del mapa para establecer tu ubicación';
+            mostrarNotificacion('Toca el mapa para establecer tu ubicación', '👆');
+        }
+
+        function actualizarMarcadorUsuario() {
+            if (marcadorUsuario) mapa.removeLayer(marcadorUsuario);
+            marcadorUsuario = L.marker([ubicacionUsuario.lat, ubicacionUsuario.lng], {
+                icon: L.divIcon({
+                    className: '',
+                    html: `<div style="background: linear-gradient(135deg, #4299e1, #3182ce); width: 40px; height: 40px; border-radius: 50%; border: 4px solid white; box-shadow: 0 4px 12px rgba(66, 153, 225, 0.5); display: flex; align-items: center; justify-content: center; font-size: 20px;">📍</div>`,
+                    iconSize: [40, 40], iconAnchor: [20, 20]
+                })
+            }).addTo(mapa);
+            marcadorUsuario.bindPopup('<b>📍 Tú estás aquí</b>');
+            mapa.flyTo([ubicacionUsuario.lat, ubicacionUsuario.lng], 15, { duration: 1.5 });
+            mostrarPuntos();
+        }
+
+        function centrarEnMiUbicacion() {
+            if (ubicacionUsuario) {
+                mapa.flyTo([ubicacionUsuario.lat, ubicacionUsuario.lng], 16, { duration: 1.5 });
+                mostrarNotificacion('Centrado en tu ubicación', '📍');
+            } else {
+                mostrarNotificacion('Obteniendo ubicación...', '⚠️');
+                obtenerUbicacion();
+            }
+        }
+
+        function ordenarPor(tipo) {
+            ordenActual = tipo;
+            document.querySelectorAll('.ordenar-btn').forEach(btn => {
+                btn.classList.remove('activo');
+                if (btn.dataset.orden === tipo) btn.classList.add('activo');
+            });
+            mostrarPuntos();
+        }
+
+        function iniciar() {
+            mapa = L.map('mapa', { zoomControl: false }).setView([-12.0463, -77.0427], 12);
+            L.control.zoom({ position: 'bottomright' }).addTo(mapa);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(mapa);
+
+            mapa.on('click', function(e) {
+                if (modoUbicacionManual) {
+                    ubicacionUsuario = { lat: e.latlng.lat, lng: e.latlng.lng, accuracy: 0 };
+                    modoUbicacionManual = false;
+                    document.getElementById('ubicacionInfo').className = 'ubicacion-info';
+                    document.getElementById('ubicacionTexto').textContent = '📍 Ubicación establecida manualmente';
+                    actualizarMarcadorUsuario();
+                    actualizarCirculoRango();
+                    mostrarNotificacion('Ubicación establecida', '✅');
+                }
+            });
+
+            actualizarCoins();
+            crearFiltros();
+            obtenerUbicacion();
+            cargarTienda();
+        }
+
+        function crearIcono(materiales) {
+            let color = '#808080', emoji = '♻️';
+            if (materiales.some(m => m.toLowerCase().includes('plástic') || m.toLowerCase().includes('pet'))) { color = '#FFD700'; emoji = '🥤'; }
+            else if (materiales.some(m => m.toLowerCase().includes('papel') || m.toLowerCase().includes('cartón'))) { color = '#4169E1'; emoji = '📄'; }
+            else if (materiales.some(m => m.toLowerCase().includes('vidrio'))) { color = '#228B22'; emoji = '🍾'; }
+            else if (materiales.some(m => m.toLowerCase().includes('batería'))) { color = '#FF4500'; emoji = '🔋'; }
+            else if (materiales.some(m => m.toLowerCase().includes('electrónico'))) { color = '#800080'; emoji = '📱'; }
+
+            return L.divIcon({
+                className: '',
+                html: `<div style="background-color: ${color}; width: 36px; height: 36px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 8px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; font-size: 18px;">${emoji}</div>`,
+                iconSize: [36, 36], iconAnchor: [18, 18]
+            });
+        }
+
+        // FUNCIÓN CORREGIDA: Ahora recibe el evento como parámetro
+        function reciclarEnPunto(punto, event) {
+            const clave = `${punto.lat}-${punto.lng}`;
+            if (puntosVisitados.includes(clave)) {
+                mostrarNotificacion('Ya visitaste este punto hoy', '⚠️');
+                return;
+            }
+            const monedasGanadas = Math.min(punto.materiales.length * 10, 50);
+            ecoCoins += monedasGanadas;
+            puntosVisitados.push(clave);
+            localStorage.setItem('ecoCoins', ecoCoins);
+            localStorage.setItem('puntosVisitados', JSON.stringify(puntosVisitados));
+            actualizarCoins();
+            mostrarNotificacion(`¡+${monedasGanadas} EcoCoins! 🪙`, '✅');
+            
+            // Deshabilitar el botón usando el evento
+            if (event && event.target) {
+                event.target.disabled = true;
+                event.target.textContent = '✓ Visitado';
+            }
+            
+            if (window.innerWidth <= 768) toggleMenu();
+        }
+
+        function mostrarPuntos() {
+            marcadores.forEach(m => mapa.removeLayer(m));
+            marcadores = [];
+
+            let filtrados = filtroActivo === 'todos' ? puntosActivos : 
+                puntosActivos.filter(p => p.materiales.some(m => m.toLowerCase().includes(filtroActivo)));
+
+            filtrados = filtrados.map(p => {
+                const punto = {...p};
+                punto.distancia = ubicacionUsuario ? calcularDistancia(ubicacionUsuario.lat, ubicacionUsuario.lng, p.lat, p.lng) : Infinity;
+                return punto;
+            });
+
+            if (ordenActual === 'distancia' && ubicacionUsuario) {
+                filtrados.sort((a, b) => a.distancia - b.distancia);
+            } else {
+                filtrados.sort((a, b) => a.nombre.localeCompare(b.nombre));
+            }
+
+            filtrados.forEach(p => {
+                const marcador = L.marker([p.lat, p.lng], { icon: crearIcono(p.materiales) }).addTo(mapa);
+                const clave = `${p.lat}-${p.lng}`;
+                const yaVisitado = puntosVisitados.includes(clave);
+
+                let popup = `<div style="min-width: 200px; padding: 8px;">
+                    <h3 style="margin: 0 0 8px 0; font-size: 16px;">${p.nombre}</h3>`;
+                if (p.distancia && p.distancia !== Infinity) {
+                    popup += `<p style="margin: 4px 0; color: #48bb78; font-weight: bold;">📍 ${formatearDistancia(p.distancia)}</p>`;
+                }
+                if (p.direccion) popup += `<p style="margin: 4px 0;">${p.direccion}</p>`;
+                if (p.operador) popup += `<p style="margin: 4px 0;">🏢 ${p.operador}</p>`;
+                popup += `<p style="margin: 4px 0;">♻️ ${p.materiales.join(', ')}</p>
+                <button class="btn-ruta" onclick="mostrarRuta(${p.lat}, ${p.lng}, '${p.nombre.replace(/'/g, "\\'")}')">🗺️ Cómo llegar</button></div>`;
+
+                marcador.bindPopup(popup);
+                marcadores.push(marcador);
+            });
+
+            document.getElementById('contador').textContent = `${filtrados.length} puntos`;
+            crearCards(filtrados);
+        }
+
+        function crearFiltros() {
+            const filtros = [
+                { id: 'todos', nombre: '🌍 Todos' },
+                { id: 'plástic', nombre: '🥤 Plástico' },
+                { id: 'papel', nombre: '📄 Papel' },
+                { id: 'vidrio', nombre: '🍾 Vidrio' },
+                { id: 'batería', nombre: '🔋 Baterías' }
+            ];
+            const cont = document.getElementById('filtros');
+            cont.innerHTML = '';
+            filtros.forEach(f => {
+                const btn = document.createElement('button');
+                btn.className = 'filtro-btn' + (filtroActivo === f.id ? ' activo' : '');
+                btn.textContent = f.nombre;
+                btn.onclick = () => { filtroActivo = f.id; crearFiltros(); mostrarPuntos(); };
+                cont.appendChild(btn);
+            });
+        }
+
+        function crearCards(puntos) {
+            const cont = document.getElementById('cards');
+            cont.innerHTML = '';
+            puntos.forEach(p => {
+                const clave = `${p.lat}-${p.lng}`;
+                const yaVisitado = puntosVisitados.includes(clave);
+                const esCercano = p.distancia && p.distancia < 2;
+                
+                const card = document.createElement('div');
+                card.className = 'card' + (esCercano ? ' cercano' : '');
+                
+                let distanciaHTML = '';
+                if (p.distancia && p.distancia !== Infinity) {
+                    distanciaHTML = `<div class="distancia-badge${p.distancia < 2 ? '' : ' lejano'}">${formatearDistancia(p.distancia)}</div>`;
+                }
+                
+                card.innerHTML = `
+                    ${distanciaHTML}
+                    <h3>${p.nombre}</h3>
+                    ${p.direccion ? `<p>📍 ${p.direccion}</p>` : ''}
+                    ${p.operador ? `<p>🏢 ${p.operador}</p>` : ''}
+                    <div class="tags">${p.materiales.map(m => `<span class="tag">${m}</span>`).join('')}</div>
+                    <button class="btn-ruta" onclick="event.stopPropagation(); mostrarRuta(${p.lat}, ${p.lng}, '${p.nombre.replace(/'/g, "\\'")}')">🗺️ Cómo llegar</button>
+                    <button class="btn-reciclar" ${yaVisitado ? 'disabled' : ''} data-lat="${p.lat}" data-lng="${p.lng}">
+                        ${yaVisitado ? '✓ Visitado' : `♻️ Reciclar (+${Math.min(p.materiales.length * 10, 50)} 🪙)`}
+                    </button>
+                `;
+                
+                // Agregar event listener al botón de reciclar
+                const btnReciclar = card.querySelector('.btn-reciclar');
+                btnReciclar.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    const puntoEncontrado = puntosActivos.find(pt => pt.lat === parseFloat(this.dataset.lat) && pt.lng === parseFloat(this.dataset.lng));
+                    if (puntoEncontrado) {
+                        reciclarEnPunto(puntoEncontrado, e);
+                    }
+                });
+                
+                card.onclick = (e) => {
+                    if (e.target.className !== 'btn-reciclar' && e.target.className !== 'btn-ruta') {
+                        mapa.flyTo([p.lat, p.lng], 16, { duration: 1.5 });
+                        if (window.innerWidth <= 768) toggleMenu();
+                    }
+                };
+                cont.appendChild(card);
+            });
+        }
+
+        function mostrarRuta(lat, lng, nombre) {
+            if (!ubicacionUsuario) {
+                mostrarNotificacion("Primero debemos conocer tu ubicación", "⚠️");
+                obtenerUbicacion();
+                return;
+            }
+            if (controlRuta) mapa.removeControl(controlRuta);
+
+            controlRuta = L.Routing.control({
+                waypoints: [L.latLng(ubicacionUsuario.lat, ubicacionUsuario.lng), L.latLng(lat, lng)],
+                routeWhileDragging: false,
+                lineOptions: { styles: [{ color: '#667eea', weight: 6, opacity: 0.9 }] },
+                createMarker: function() { return null; },
+                addWaypoints: false, draggableWaypoints: false,
+                fitSelectedRoutes: true, show: false
+            }).addTo(mapa);
+
+            mostrarNotificacion(`Ruta trazada hacia ${nombre}`, "🗺️");
+            if (window.innerWidth <= 768) toggleMenu();
+        }
+
+        function puedeCanjear() {
+            if (!ubicacionUsuario) {
+                mostrarNotificacion('⚠️ Activa tu ubicación primero', '📍');
+                return false;
+            }
+
+            let puntoMasCercano = null;
+            let distanciaMinima = Infinity;
+
+            puntosActivos.forEach(p => {
+                const dist = calcularDistancia(ubicacionUsuario.lat, ubicacionUsuario.lng, p.lat, p.lng);
+                if (dist < distanciaMinima) {
+                    distanciaMinima = dist;
+                    puntoMasCercano = p;
+                }
+            });
+
+            if (distanciaMinima <= RADIO_CANJE_KM) {
+                return true;
+            }
+
+            const distanciaEnMetros = Math.round(distanciaMinima * 1000);
+            const mensaje = `Estás a ${distanciaEnMetros}m del punto más cercano (${puntoMasCercano.nombre}). Necesitas estar a menos de 200m.`;
+            mostrarNotificacion(mensaje, '📍');
+            return false;
+        }
+
+        function abrirTienda() {
+            document.getElementById('modalTienda').classList.add('activo');
+            actualizarCoins();
+            cargarTienda();
+            if (window.innerWidth <= 768) toggleMenu();
+        }
+
+        function cerrarTienda() {
+            document.getElementById('modalTienda').classList.remove('activo');
+            if (controlRuta) { mapa.removeControl(controlRuta); controlRuta = null; }
+        }
+
+        function cargarTienda() {
+            const grid = document.getElementById('recompensasGrid');
+            grid.innerHTML = '';
+            recompensasActivas.forEach(r => {
+                const canjeado = recompensasCanjeadas.includes(r.id);
+                const card = document.createElement('div');
+                card.className = 'recompensa-card' + (canjeado ? ' agotado' : '');
+                card.innerHTML = `
+                    <div class="recompensa-icon">${r.icono}</div>
+                    <div class="recompensa-nombre">${r.nombre}</div>
+                    <div class="recompensa-desc">${r.descripcion}</div>
+                    <div class="recompensa-precio">${r.precio} 🪙</div>
+                    ${canjeado ? 
+                        `<div class="cupon-codigo">${r.codigo}</div>` :
+                        `<button class="btn-canjear" ${ecoCoins < r.precio ? 'disabled' : ''} onclick="canjearRecompensa(${r.id})">
+                            ${ecoCoins < r.precio ? 'Saldo insuficiente' : 'Canjear'}
+                        </button>`
+                    }
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function canjearRecompensa(id) {
+            if (!puedeCanjear()) return;
+            const recompensa = recompensasActivas.find(r => r.id === id);
+            if (!recompensa || ecoCoins < recompensa.precio) {
+                mostrarNotificacion('Saldo insuficiente', '❌');
+                return;
+            }
+            ecoCoins -= recompensa.precio;
+            recompensasCanjeadas.push(id);
+            localStorage.setItem('ecoCoins', ecoCoins);
+            localStorage.setItem('recompensasCanjeadas', JSON.stringify(recompensasCanjeadas));
+            actualizarCoins();
+            cargarTienda();
+            mostrarNotificacion(`¡Canjeado! Código: ${recompensa.codigo}`, '🎉');
+        }
+
+        function abrirModalProponer() {
+            document.getElementById('modalProponer').classList.add('activo');
+            if (window.innerWidth <= 768) toggleMenu();
+        }
+
+        function capturarUbicacionPropuesta() {
+            const btn = document.getElementById('btnUsarUbicacion');
+            btn.disabled = true; btn.textContent = '📍 Obteniendo...';
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    document.getElementById('propLat').value = position.coords.latitude;
+                    document.getElementById('propLng').value = position.coords.longitude;
+                    btn.textContent = '✅ Ubicación capturada';
+                    btn.style.background = '#c6f6d5'; btn.style.color = '#22543d'; btn.style.borderColor = '#9ae6b4';
+                    document.getElementById('propUbicacionTexto').style.display = 'block';
+                },
+                () => {
+                    mostrarNotificacion('No se pudo obtener la ubicación', '❌');
+                    btn.disabled = false; btn.textContent = '📍 Usar mi ubicación actual';
+                }
+            );
+        }
+
+        function enviarPropuesta() {
+            const nombre = document.getElementById('propNombre').value.trim();
+            const materiales = document.getElementById('propMateriales').value.trim();
+            const lat = document.getElementById('propLat').value;
+            const lng = document.getElementById('propLng').value;
+            const fotoInput = document.getElementById('propFoto');
+
+            if (!nombre || !materiales || !lat || !lng || fotoInput.files.length === 0) {
+                mostrarNotificacion('Completa todos los campos, foto y ubicación', '⚠️');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    propuestasSitios.push({
+                        id: Date.now(), nombre,
+                        materiales: materiales.split(',').map(m => m.trim()),
+                        lat: parseFloat(lat), lng: parseFloat(lng),
+                        foto: e.target.result, estado: 'pendiente', motivo: '',
+                        fecha: new Date().toLocaleDateString()
+                    });
+                    localStorage.setItem('propuestasSitios', JSON.stringify(propuestasSitios));
+                    mostrarNotificacion('¡Propuesta enviada! Revisión en proceso', '✅');
+                    cerrarModal('modalProponer');
+                    document.getElementById('propNombre').value = '';
+                    document.getElementById('propMateriales').value = '';
+                    document.getElementById('propFoto').value = '';
+                    document.getElementById('propLat').value = '';
+                    document.getElementById('propLng').value = '';
+                    const btn = document.getElementById('btnUsarUbicacion');
+                    btn.disabled = false; btn.textContent = '📍 Usar mi ubicación actual'; btn.style = '';
+                    document.getElementById('propUbicacionTexto').style.display = 'none';
+                } catch (error) {
+                    mostrarNotificacion('La imagen es muy grande. Intenta con otra.', '❌');
+                }
+            };
+            reader.readAsDataURL(fotoInput.files[0]);
+        }
+
+        function abrirLoginAdmin() {
+            document.getElementById('modalLoginAdmin').classList.add('activo');
+            document.getElementById('adminPassword').value = '';
+            document.getElementById('adminError').style.display = 'none';
+            if (window.innerWidth <= 768) toggleMenu();
+            setTimeout(() => document.getElementById('adminPassword').focus(), 300);
+        }
+
+        function verificarAdmin() {
+            const pass = document.getElementById('adminPassword').value;
+            if (pass === "admin123") {
+                cerrarModal('modalLoginAdmin');
+                document.getElementById('modalAdmin').classList.add('activo');
+                cambiarTabAdmin('propuestas');
+            } else {
+                document.getElementById('adminError').style.display = 'block';
+                document.getElementById('adminPassword').value = '';
+            }
+        }
+
+        function cambiarTabAdmin(tab) {
+            document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('activo'));
+            document.querySelectorAll('.admin-tab-content').forEach(c => c.classList.remove('activo'));
+            
+            event.target.classList.add('activo');
+            document.getElementById(`tab-${tab}`).classList.add('activo');
+            
+            if (tab === 'propuestas') renderAdminPropuestas();
+            if (tab === 'puntos') renderAdminPuntos();
+            if (tab === 'recompensas') renderAdminRecompensas();
+        }
+
+        function renderAdminPropuestas() {
+            const cont = document.getElementById('tab-propuestas');
+            cont.innerHTML = '';
+            const pendientes = propuestasSitios.filter(p => p.estado === 'pendiente');
+            
+            if (pendientes.length === 0) {
+                cont.innerHTML = '<p style="text-align: center; color: #718096; padding: 20px;">No hay propuestas pendientes.</p>';
+                return;
+            }
+
+            pendientes.forEach(p => {
+                const div = document.createElement('div');
+                div.className = 'admin-item';
+                div.innerHTML = `
+                    <img src="${p.foto}" alt="Foto del sitio">
+                    <h4>${p.nombre}</h4>
+                    <p>📍 ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</p>
+                    <p>♻️ ${p.materiales.join(', ')}</p>
+                    <p style="font-size: 11px; color: #a0aec0;">Enviado: ${p.fecha}</p>
+                    <div class="admin-actions">
+                        <button class="btn-aprobar" onclick="aprobarSitio(${p.id})">✅ Aceptar</button>
+                        <button class="btn-rechazar" onclick="rechazarSitio(${p.id})">❌ Denegar</button>
+                    </div>
+                `;
+                cont.appendChild(div);
+            });
+        }
+
+        function aprobarSitio(id) {
+            const propuesta = propuestasSitios.find(p => p.id === id);
+            if (!propuesta) return;
+
+            propuesta.estado = 'aprobado';
+            puntosActivos.push({
+                nombre: propuesta.nombre + " (Comunidad)",
+                lat: propuesta.lat, lng: propuesta.lng,
+                materiales: propuesta.materiales, operador: "Comunidad"
+            });
+            
+            localStorage.setItem('propuestasSitios', JSON.stringify(propuestasSitios));
+            localStorage.setItem('puntosActivos', JSON.stringify(puntosActivos));
+            
+            mostrarNotificacion('Sitio aprobado y añadido al mapa', '✅');
+            renderAdminPropuestas();
+            mostrarPuntos();
+        }
+
+        function rechazarSitio(id) {
+            const motivo = prompt("Motivo del rechazo (se mostrará al usuario):\nEj: 'La foto no es clara' o 'Falta indicar el horario'");
+            if (motivo === null) return;
+
+            const propuesta = propuestasSitios.find(p => p.id === id);
+            if (!propuesta) return;
+
+            propuesta.estado = 'rechazado';
+            propuesta.motivo = motivo || "No cumple con los requisitos mínimos.";
+            localStorage.setItem('propuestasSitios', JSON.stringify(propuestasSitios));
+            
+            mostrarNotificacion('Propuesta denegada con mensaje', '⚠️');
+            renderAdminPropuestas();
+        }
+
+        function renderAdminPuntos() {
+            const cont = document.getElementById('tab-puntos');
+            cont.innerHTML = '';
+            
+            if (puntosActivos.length === 0) {
+                cont.innerHTML = '<p style="text-align: center; color: #718096; padding: 20px;">No hay puntos registrados.</p>';
+                return;
+            }
+
+            puntosActivos.forEach((p, index) => {
+                const div = document.createElement('div');
+                div.className = 'admin-item';
+                div.style.display = 'flex';
+                div.style.justifyContent = 'space-between';
+                div.style.alignItems = 'center';
+                div.innerHTML = `
+                    <div style="flex: 1;">
+                        <h4 style="margin-bottom: 4px;">${p.nombre}</h4>
+                        <p style="margin: 0;">♻️ ${p.materiales.join(', ')}</p>
+                        <p style="margin: 0; font-size: 11px; color: #a0aec0;">📍 ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</p>
+                    </div>
+                    <button class="btn-eliminar" onclick="eliminarPunto(${index})" style="width: auto; padding: 8px 12px; margin-left: 12px;">🗑️ Eliminar</button>
+                `;
+                cont.appendChild(div);
+            });
+        }
+
+        function eliminarPunto(index) {
+            if (confirm(`¿Estás seguro de eliminar "${puntosActivos[index].nombre}" del mapa?`)) {
+                puntosActivos.splice(index, 1);
+                localStorage.setItem('puntosActivos', JSON.stringify(puntosActivos));
+                mostrarNotificacion('Punto eliminado correctamente', '✅');
+                renderAdminPuntos();
+                mostrarPuntos();
+            }
+        }
+
+        function renderAdminRecompensas() {
+            const cont = document.getElementById('tab-recompensas');
+            cont.innerHTML = '';
+            
+            recompensasActivas.forEach(r => {
+                const div = document.createElement('div');
+                div.className = 'admin-reward-item';
+                div.innerHTML = `
+                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                        <span style="font-size: 24px;">${r.icono}</span>
+                        <strong style="font-size: 14px; color: #2d3748;">ID: ${r.id}</strong>
+                    </div>
+                    <div class="admin-edit-row">
+                        <input type="text" class="admin-edit-input" id="nombre-${r.id}" value="${r.nombre}" placeholder="Nombre">
+                    </div>
+                    <div class="admin-edit-row">
+                        <input type="number" class="admin-edit-input" id="precio-${r.id}" value="${r.precio}" placeholder="Precio">
+                        <button class="btn-guardar" onclick="guardarRecompensa(${r.id})">💾 Guardar</button>
+                    </div>
+                `;
+                cont.appendChild(div);
+            });
+        }
+
+        function guardarRecompensa(id) {
+            const nuevoNombre = document.getElementById(`nombre-${id}`).value.trim();
+            const nuevoPrecio = parseInt(document.getElementById(`precio-${id}`).value);
+
+            if (!nuevoNombre || isNaN(nuevoPrecio) || nuevoPrecio < 0) {
+                mostrarNotificacion('Nombre y precio válidos son requeridos', '⚠️');
+                return;
+            }
+
+            const recompensa = recompensasActivas.find(r => r.id === id);
+            if (recompensa) {
+                recompensa.nombre = nuevoNombre;
+                recompensa.precio = nuevoPrecio;
+                localStorage.setItem('recompensasActivas', JSON.stringify(recompensasActivas));
+                mostrarNotificacion('Recompensa actualizada', '✅');
+                cargarTienda();
+            }
+        }
+
+        function abrirMisPropuestas() {
+            document.getElementById('modalMisPropuestas').classList.add('activo');
+            renderMisPropuestas();
+            if (window.innerWidth <= 768) toggleMenu();
+        }
+
+        function renderMisPropuestas() {
+            const cont = document.getElementById('listaMisPropuestas');
+            cont.innerHTML = '';
+
+            if (propuestasSitios.length === 0) {
+                cont.innerHTML = '<p style="text-align: center; color: #718096; padding: 20px;">Aún no has enviado propuestas.</p>';
+                return;
+            }
+
+            [...propuestasSitios].reverse().forEach(p => {
+                const div = document.createElement('div');
+                div.className = 'propuesta-item';
+                
+                let estadoClass = 'estado-pendiente', estadoTexto = '⏳ Pendiente de revisión';
+                if (p.estado === 'aprobado') {
+                    estadoClass = 'estado-aprobado'; estadoTexto = '✅ Aprobado (Ya aparece en el mapa)';
+                } else if (p.estado === 'rechazado') {
+                    estadoClass = 'estado-rechazado'; estadoTexto = '❌ Rechazado';
+                }
+
+                div.innerHTML = `
+                    <h4 style="font-size: 14px; margin-bottom: 4px;">${p.nombre}</h4>
+                    <p style="font-size: 12px; color: #718096;">♻️ ${p.materiales.join(', ')}</p>
+                    <span class="estado-badge ${estadoClass}">${estadoTexto}</span>
+                    ${p.estado === 'rechazado' ? `<div class="motivo-rechazo"><strong>Requisitos faltantes:</strong> ${p.motivo}</div>` : ''}
+                `;
+                cont.appendChild(div);
+            });
+        }
+
+        function mostrarNotificacion(mensaje, icono) {
+            const notif = document.getElementById('notificacion');
+            document.getElementById('notificacionText').textContent = mensaje;
+            notif.querySelector('.notificacion-icon').textContent = icono;
+            notif.classList.add('activo');
+            setTimeout(() => notif.classList.remove('activo'), 4500);
+        }
+
+        document.querySelectorAll('.modal-overlay').forEach(overlay => {
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) overlay.classList.remove('activo');
+            });
+        });
+
+        document.getElementById('adminPassword')?.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') verificarAdmin();
+        });
+
+        window.onload = iniciar;
+    </script>
+</body>
+</html>
